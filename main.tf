@@ -65,6 +65,5 @@ module "provisioner" {
   enable_caddy_tls       = var.enable_caddy_tls
   caddy_use_internal_tls = var.caddy_use_internal_tls
   panel_host             = var.panel_host
-  cron_restart_schedule  = var.cron_restart_schedule
   xui_image              = var.xui_image
 }

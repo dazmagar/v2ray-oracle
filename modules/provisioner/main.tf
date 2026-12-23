@@ -172,36 +172,3 @@ resource "null_resource" "install_caddy" {
     on_failure = continue
   }
 }
-
-resource "null_resource" "setup_cron_restart" {
-  depends_on = [null_resource.install_docker, null_resource.run_3x_ui]
-
-  triggers = {
-    instance_ip           = var.instance_ip
-    cron_restart_schedule = var.cron_restart_schedule
-  }
-
-  provisioner "local-exec" {
-    command     = "${path.module}/deploy-setup-cron.sh"
-    interpreter = ["/bin/sh"]
-    environment = {
-      PRIVATE_KEY_PATH      = var.privatekeypath
-      USER                  = var.user
-      INSTANCE_IP           = var.instance_ip
-      CRON_RESTART_SCHEDULE = var.cron_restart_schedule
-    }
-    on_failure = continue
-  }
-
-  provisioner "local-exec" {
-    command     = "${path.module}/deploy-setup-cron.ps1"
-    interpreter = ["PowerShell", "-File"]
-    environment = {
-      PRIVATE_KEY_PATH      = var.privatekeypath
-      USER                  = var.user
-      INSTANCE_IP           = var.instance_ip
-      CRON_RESTART_SCHEDULE = var.cron_restart_schedule
-    }
-    on_failure = continue
-  }
-}
