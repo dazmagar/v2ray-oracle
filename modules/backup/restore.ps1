@@ -37,11 +37,14 @@ if ($state -eq "present") {
   Write-Host "The instance already has a 3x-ui database; skipping restore"
   exit 0
 }
+if ($state -ne "absent") { Write-Host "Error: unexpected answer from the instance: $state"; exit 1 }
 
 Write-Host "Restoring 3x-ui backup from $currentPath to $USER@$INSTANCE_IP`:${remoteXui}"
 & $sshPath -i $PRIVATE_KEY_PATH -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL "$USER@${INSTANCE_IP}" "mkdir -p $remoteXui; sudo chown -R $USER`:$USER $remoteXui"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-$scpArgs = @("-i", $PRIVATE_KEY_PATH, "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=NUL", "-r", "$currentPath\*", "${USER}@${INSTANCE_IP}:${remoteXui}/")
+# No wildcard: scp from Git for Windows does not expand it.
+$items = @(Get-ChildItem $currentPath | ForEach-Object { $_.FullName })
+$scpArgs = $sshCommon + @("-r") + $items + @("${USER}@${INSTANCE_IP}:${remoteXui}/")
 & $scpPath @scpArgs
 if ($LASTEXITCODE -ne 0) { Write-Host "Error: restore failed"; exit 1 }
 Write-Host "Restore completed"

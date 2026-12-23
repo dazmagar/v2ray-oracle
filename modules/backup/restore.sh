@@ -32,6 +32,10 @@ if [ "$STATE" = "present" ]; then
   echo "The instance already has a 3x-ui database; skipping restore"
   exit 0
 fi
+if [ "$STATE" != "absent" ]; then
+  echo "Error: unexpected answer from the instance: $STATE"
+  exit 1
+fi
 
 echo "Restoring 3x-ui backup from $CURRENT to $USER@$INSTANCE_IP:$REMOTE_XUI"
 ssh $SSH_OPTS "$USER@$INSTANCE_IP" "mkdir -p $REMOTE_XUI && sudo chown -R $USER:$USER $REMOTE_XUI"
