@@ -45,8 +45,8 @@ Logic mirrors the [GCP version](../v2ray-gcp).
 ## Configuration
 
 - **v2ray_host** - IP or FQDN of the server (client links and Caddy server name). Point DNS A record to the instance public IP.
-- **xui_image** - pinned 3x-ui Docker image tag (required). Example: `ghcr.io/mhsanaei/3x-ui:v3.4.2`. Do not use `:latest`; bump the tag in `terraform.tfvars` when upgrading, then `terraform apply` (re-runs the 3x-ui container via `null_resource.run_3x_ui` trigger).
-- **Firewall (NSG):** `firewall_tcp_ports` / `firewall_udp_ports` in `terraform.tfvars`; **`proxy_port` is always merged into TCP**, **`panel_port` is merged when `enable_caddy_tls` is false** (direct panel). With Caddy enabled, `panel_port` is not opened on the NSG (panel only via HTTPS on 443). UDP 51821 is reserved for the peer2weird WireGuard egress peer.
+- **xui_image** - pinned 3x-ui Docker image tag (required). Example: `ghcr.io/mhsanaei/3x-ui:v3.10.0`. Do not use `:latest`; bump the tag in `terraform.tfvars` when upgrading, then `terraform apply` (re-runs the 3x-ui container via `null_resource.run_3x_ui` trigger).
+- **Firewall (NSG):** `firewall_tcp_ports` / `firewall_udp_ports` in `terraform.tfvars`; **`proxy_port` is always merged into TCP**, **`panel_port` is merged when `enable_caddy_tls` is false** (direct panel). With Caddy enabled, `panel_port` is not opened on the NSG (panel only via HTTPS on 443). UDP 51821 is reserved for the peer2weird WireGuard egress peer; the tunnel itself (`/etc/wireguard/p2w-oci.conf`, `/etc/sysctl.d/99-p2w-wireguard.conf`) is configured on the host by hand and is not in this repo.
 - **caddy_use_internal_tls** - OCI-only: use Caddy self-signed cert (`true`) or Let's Encrypt (`false` when port 80 is reachable from the internet).
 
 ## Backup and restore
@@ -59,6 +59,14 @@ Logic mirrors the [GCP version](../v2ray-gcp).
   ```
   Copies `/home/<user>/x-ui/` into `backup_path/current/` and `backup_path/<year>/xui.backup.<timestamp>/`.
 - **Restore:** If `backup_path/current/` exists when you run `terraform apply` (e.g. after redeploy), the provisioner restores it before starting 3x-ui.
+
+## Upgrading the host
+
+Terraform installs Docker and Caddy once and never upgrades them. Unattended upgrades cover Ubuntu security packages only and do not reboot, so a fixed kernel stays inactive until you do.
+
+1. Back up with the container stopped (`sudo docker stop 3x-ui`): the panel DB runs in WAL mode, and a copy taken live can be inconsistent.
+2. `sudo apt-get update && sudo apt-get full-upgrade`, then `sudo reboot`. This interrupts the VPN and the peer2weird tunnel.
+3. Check `uname -r`, `sudo docker ps`, `sudo wg show` and `sudo iptables -S FORWARD` (the policy must be `DROP`, set by `docker.service.d/forward-drop.conf`).
 
 ## Migration from Security List + root NSG
 

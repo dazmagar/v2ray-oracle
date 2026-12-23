@@ -40,13 +40,13 @@ firewall_tcp_ports = [
   22,
   80,
   443,
-  37883,
+  9443, # VLESS + XHTTP + Reality inbound
 ]
 firewall_udp_ports = [
   443,
 ]
 
-xui_image = "ghcr.io/mhsanaei/3x-ui:v3.4.2"
+xui_image = "ghcr.io/mhsanaei/3x-ui:v3.10.0"
 
 cron_restart_schedule = "0 3 * * *"
 backup_path           = "./modules/backup/xui_backup"
