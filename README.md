@@ -46,7 +46,7 @@ Logic mirrors the [GCP version](../v2ray-gcp).
 
 - **v2ray_host** - IP or FQDN of the server (client links and Caddy server name). Point DNS A record to the instance public IP.
 - **xui_image** - pinned 3x-ui Docker image tag (required). Example: `ghcr.io/mhsanaei/3x-ui:v3.10.0`. Do not use `:latest`; bump the tag in `terraform.tfvars` when upgrading, then `terraform apply` (re-runs the 3x-ui container via `null_resource.run_3x_ui` trigger).
-- **Firewall (NSG):** `firewall_tcp_ports` / `firewall_udp_ports` in `terraform.tfvars`; **`proxy_port` is always merged into TCP**, **`panel_port` is merged when `enable_caddy_tls` is false** (direct panel). With Caddy enabled, `panel_port` is not opened on the NSG (panel only via HTTPS on 443). UDP 51821 is reserved for the peer2weird WireGuard egress peer; the tunnel itself (`/etc/wireguard/p2w-oci.conf`, `/etc/sysctl.d/99-p2w-wireguard.conf`) is configured on the host by hand and is not in this repo.
+- **Firewall (NSG):** `firewall_tcp_ports` / `firewall_udp_ports` in `terraform.tfvars`; **`proxy_port` is always merged into TCP**, **`panel_port` is merged when `enable_caddy_tls` is false** (direct panel). With Caddy enabled, `panel_port` is not opened on the NSG (panel only via HTTPS on 443). UDP `p2w_wireguard_port` (default 51821) is always opened for the peer2weird WireGuard egress peer; the tunnel itself (`/etc/wireguard/p2w-oci.conf`, `/etc/sysctl.d/99-p2w-wireguard.conf`) is configured on the host by hand and is not in this repo.
 - **caddy_use_internal_tls** - OCI-only: use Caddy self-signed cert (`true`) or Let's Encrypt (`false` when port 80 is reachable from the internet).
 
 ## Backup and restore
@@ -64,9 +64,9 @@ Logic mirrors the [GCP version](../v2ray-gcp).
 
 Terraform installs Docker and Caddy once and never upgrades them. Unattended upgrades cover Ubuntu security packages only and do not reboot, so a fixed kernel stays inactive until you do.
 
-1. Back up with the container stopped (`sudo docker stop 3x-ui`): the panel DB runs in WAL mode, and a copy taken live can be inconsistent.
+1. Back up with the container stopped (`sudo docker stop 3x-ui`): the panel DB runs in WAL mode, and a copy taken live can be inconsistent. Copy `/home/<user>/x-ui/`, check the copy, then `sudo docker start 3x-ui`: a container stopped by hand does not come back after a reboot.
 2. `sudo apt-get update && sudo apt-get full-upgrade`, then `sudo reboot`. This interrupts the VPN and the peer2weird tunnel.
-3. Check `uname -r`, `sudo docker ps`, `sudo wg show` and `sudo iptables -S FORWARD` (the policy must be `DROP`, set by `docker.service.d/forward-drop.conf`).
+3. Check `uname -r`, that `sudo docker ps` lists `3x-ui` as Up, that `sudo wg show` has a recent handshake, and that `sudo iptables -S FORWARD` starts with `-P FORWARD DROP`. The policy comes from `docker.service.d/forward-drop.conf`, which `startup.sh` installs on a new VM only; on an older host add it by hand.
 
 ## Migration from Security List + root NSG
 
