@@ -7,7 +7,7 @@ param(
   [string]$BACKUP_PATH
 )
 
-$ErrorActionPreference = "Continue"
+$ErrorActionPreference = "Stop"
 
 if (-not $PRIVATE_KEY_PATH) { $PRIVATE_KEY_PATH = $env:PRIVATE_KEY_PATH }
 if (-not $USER) { $USER = $env:USER }
@@ -33,32 +33,47 @@ if (-not $scpPath) {
   $scpPath = "C:\Windows\System32\OpenSSH\scp.exe"
 }
 
-$backupDir = $BACKUP_PATH
-if (-not (Test-Path $backupDir)) {
-  New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
-}
-
+$sshCommon = @("-i", $PRIVATE_KEY_PATH, "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=NUL")
+$sshTarget = "$USER@${INSTANCE_IP}"
+$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $timestamp = Get-Date -Format "yyyyMMdd_HHmmss"
-$year = Get-Date -Format "yyyy"
-$yearDir = Join-Path $backupDir $year
-$remoteXui = "/home/$USER/x-ui"
-$currentPath = Join-Path $backupDir "current"
-
-Write-Host "Backup directory: $backupDir"
-Write-Host "Starting 3x-ui backup at $timestamp"
+$yearDir = Join-Path $BACKUP_PATH (Get-Date -Format "yyyy")
+$dated = Join-Path $yearDir "xui.backup.$timestamp"
+$incoming = Join-Path $BACKUP_PATH "incoming.$timestamp"
+$currentPath = Join-Path $BACKUP_PATH "current"
+$remoteScript = "/tmp/xui-snapshot.$timestamp.$PID.sh"
 
 New-Item -ItemType Directory -Force -Path $yearDir | Out-Null
+Write-Host "Starting 3x-ui backup at $timestamp into $BACKUP_PATH"
 
-$testResult = & $sshPath -i $PRIVATE_KEY_PATH -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL "$USER@$INSTANCE_IP" "test -d $remoteXui" 2>&1
-if ($LASTEXITCODE -eq 0) {
-  if (Test-Path $currentPath) { Remove-Item -Recurse -Force $currentPath }
-  & $scpPath -i $PRIVATE_KEY_PATH -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -r "$USER@${INSTANCE_IP}:${remoteXui}/" "${backupDir}/current/" 2>&1
-  if (Test-Path $currentPath) {
-    Copy-Item -Path $currentPath -Destination (Join-Path $yearDir "xui.backup.$timestamp") -Recurse
-    Write-Host "3x-ui backup saved to $yearDir/xui.backup.$timestamp"
-  }
-} else {
-  Write-Warning "Remote path $remoteXui not found or not accessible"
+& $scpPath @sshCommon (Join-Path $scriptDir "snapshot.sh") "${sshTarget}:$remoteScript"
+if ($LASTEXITCODE -ne 0) { Write-Host "Error: cannot reach the instance; previous backup left as is"; exit 1 }
+
+$result = & $sshPath @sshCommon $sshTarget "bash $remoteScript" | Select-Object -Last 1
+if ($LASTEXITCODE -ne 0 -or -not $result) { Write-Host "Error: snapshot failed on the instance; previous backup left as is"; exit 1 }
+if ($result -eq "NO_XUI") {
+  Write-Host "No 3x-ui data on the instance; nothing to back up"
+  exit 0
+}
+$remoteDir, $expected = $result -split " "
+
+& $scpPath @sshCommon -r "${sshTarget}:$remoteDir" $incoming
+& $sshPath @sshCommon $sshTarget "rm -rf '$remoteDir' $remoteScript"
+
+$db = Join-Path $incoming "db/x-ui.db"
+$actual = ""
+if (Test-Path $db) {
+  # Not Get-FileHash: Windows PowerShell started from pwsh cannot find it.
+  $bytes = [IO.File]::ReadAllBytes((Resolve-Path $db).ProviderPath)
+  $actual = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace("-", "")
+}
+if ($actual -ne $expected) {
+  if (Test-Path $incoming) { Remove-Item -Recurse -Force $incoming }
+  Write-Host "Error: downloaded backup does not match the server; previous backup left as is"
+  exit 1
 }
 
-Write-Host "Backup completed"
+Copy-Item -Path $incoming -Destination $dated -Recurse
+if (Test-Path $currentPath) { Remove-Item -Recurse -Force $currentPath }
+Move-Item -Path $incoming -Destination $currentPath
+Write-Host "Backup verified: $dated"

@@ -39,7 +39,7 @@ module "instance" {
   firewall_udp_ports = local.firewall_udp_ports
 }
 
-# On-demand backup while VM unchanged: terraform apply -replace="module.backup.null_resource.backup_xui"
+# On-demand backup while VM unchanged: see "Manual backup" in README.md
 module "backup" {
   source         = "./modules/backup"
   instance_id    = module.instance.instance_id[0]

@@ -1,4 +1,4 @@
-# Disable host ufw/iptables; OCI NSG handles filtering (OpenSSH local-exec; Windows).
+# Open host INPUT, OCI NSG handles filtering; keep Docker and WireGuard FORWARD rules (OpenSSH local-exec; Windows).
 
 param(
   [string]$PRIVATE_KEY_PATH,
@@ -30,10 +30,15 @@ if command -v ufw &>/dev/null || [ -x /usr/sbin/ufw ]; then
   echo 'ufw disabled'
 fi
 sudo iptables -P INPUT ACCEPT 2>/dev/null || true
-sudo iptables -P FORWARD ACCEPT 2>/dev/null || true
 sudo iptables -F INPUT 2>/dev/null || true
-sudo iptables -F FORWARD 2>/dev/null || true
-echo 'Host firewall off; OCI NSG only'
+sudo iptables -D FORWARD -j REJECT --reject-with icmp-host-prohibited 2>/dev/null || true
+# The Oracle image restores its REJECT rules from /etc/iptables on every boot.
+sudo systemctl disable netfilter-persistent 2>/dev/null || true
+# ufw disable resets FORWARD to ACCEPT; Docker sets DROP only when it starts.
+if systemctl is-active --quiet docker; then
+  sudo iptables -w -P FORWARD DROP
+fi
+echo 'Host INPUT open (OCI NSG filters); FORWARD left to Docker'
 "@
 
 & $sshPath @sshCommon $sshTarget $remote

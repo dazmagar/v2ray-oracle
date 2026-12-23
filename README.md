@@ -55,16 +55,16 @@ Logic mirrors the [GCP version](../v2ray-gcp).
 - **Backup module** runs when `instance_id` / `instance_ip` change (e.g. after VM replacement). A routine `terraform apply` with an unchanged VM does **not** re-run backup scripts.
 - **Manual backup** without recreating the VM:
   ```bash
-  terraform apply -replace="module.backup.null_resource.backup_xui"
+  terraform apply -replace="module.backup.null_resource.backup_xui" -target="module.backup.null_resource.backup_xui"
   ```
-  Copies `/home/<user>/x-ui/` into `backup_path/current/` and `backup_path/<year>/xui.backup.<timestamp>/`.
-- **Restore:** If `backup_path/current/` exists when you run `terraform apply` (e.g. after redeploy), the provisioner restores it before starting 3x-ui.
+  `-target` keeps other pending changes out of the run. Takes a consistent copy of `/home/<user>/x-ui/` without stopping the panel and checks its hash; success is the line `Backup verified`, because Terraform reports `Apply complete` even when the script fails. Saves into `backup_path/current/` and `backup_path/<year>/xui.backup.<timestamp>/`.
+- **Restore:** If `backup_path/current/` exists when you run `terraform apply` (e.g. after redeploy), the provisioner restores it before starting 3x-ui. An instance that already has a 3x-ui database is never overwritten.
 
 ## Upgrading the host
 
 Terraform installs Docker and Caddy once and never upgrades them. Unattended upgrades cover Ubuntu security packages only and do not reboot, so a fixed kernel stays inactive until you do.
 
-1. Back up with the container stopped (`sudo docker stop 3x-ui`): the panel DB runs in WAL mode, and a copy taken live can be inconsistent. Copy `/home/<user>/x-ui/`, check the copy, then `sudo docker start 3x-ui`: a container stopped by hand does not come back after a reboot.
+1. Run the manual backup above and check for `Backup verified`.
 2. `sudo apt-get update && sudo apt-get full-upgrade`, then `sudo reboot`. This interrupts the VPN and the peer2weird tunnel.
 3. Check `uname -r`, that `sudo docker ps` lists `3x-ui` as Up, that `sudo wg show` has a recent handshake, and that `sudo iptables -S FORWARD` starts with `-P FORWARD DROP`. The policy comes from `docker.service.d/forward-drop.conf`, which `startup.sh` installs on a new VM only; on an older host add it by hand.
 

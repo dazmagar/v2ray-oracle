@@ -1,5 +1,5 @@
 # Runs when instance_id or instance_ip changes (e.g. VM recreated).
-# On-demand backup while VM unchanged: terraform apply -replace="module.backup.null_resource.backup_xui"
+# On-demand backup while VM unchanged: see "Manual backup" in README.md
 resource "null_resource" "backup_xui" {
   triggers = {
     instance_id = var.instance_id

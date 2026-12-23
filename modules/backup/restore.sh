@@ -27,6 +27,12 @@ fi
 REMOTE_XUI="/home/$USER/x-ui"
 SSH_OPTS="-i $PRIVATE_KEY_PATH -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
 
+STATE=$(ssh $SSH_OPTS "$USER@$INSTANCE_IP" "if [ -e $REMOTE_XUI/db/x-ui.db ]; then echo present; else echo absent; fi")
+if [ "$STATE" = "present" ]; then
+  echo "The instance already has a 3x-ui database; skipping restore"
+  exit 0
+fi
+
 echo "Restoring 3x-ui backup from $CURRENT to $USER@$INSTANCE_IP:$REMOTE_XUI"
 ssh $SSH_OPTS "$USER@$INSTANCE_IP" "mkdir -p $REMOTE_XUI && sudo chown -R $USER:$USER $REMOTE_XUI"
 scp $SSH_OPTS -r "$CURRENT/"* "$USER@$INSTANCE_IP:$REMOTE_XUI/"

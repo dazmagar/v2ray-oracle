@@ -21,28 +21,39 @@ if ! command -v scp >/dev/null 2>&1; then
   exit 1
 fi
 
-if [ ! -d "$BACKUP_PATH" ]; then
-  mkdir -p "$BACKUP_PATH"
-fi
-
+SSH_OPTS="-i $PRIVATE_KEY_PATH -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+TARGET="$USER@$INSTANCE_IP"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
-YEAR=$(date +%Y)
-YEAR_DIR="$BACKUP_PATH/$YEAR"
-REMOTE_XUI="/home/$USER/x-ui"
+DATED="$BACKUP_PATH/$(date +%Y)/xui.backup.$TIMESTAMP"
+INCOMING="$BACKUP_PATH/incoming.$TIMESTAMP"
+REMOTE_SCRIPT="/tmp/xui-snapshot.$TIMESTAMP.$$.sh"
 
-echo "Backup directory: $BACKUP_PATH"
-echo "Starting 3x-ui backup at $TIMESTAMP"
+mkdir -p "$(dirname "$DATED")"
+echo "Starting 3x-ui backup at $TIMESTAMP into $BACKUP_PATH"
 
-mkdir -p "$YEAR_DIR" "$BACKUP_PATH/current"
-
-if ssh -i "$PRIVATE_KEY_PATH" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "$USER@$INSTANCE_IP" "test -d $REMOTE_XUI" 2>/dev/null; then
-  scp -i "$PRIVATE_KEY_PATH" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -r "$USER@$INSTANCE_IP:$REMOTE_XUI/" "$BACKUP_PATH/current/" 2>/dev/null || true
-  if [ -d "$BACKUP_PATH/current" ]; then
-    cp -r "$BACKUP_PATH/current" "$YEAR_DIR/xui.backup.$TIMESTAMP"
-    echo "3x-ui backup saved to $YEAR_DIR/xui.backup.$TIMESTAMP"
-  fi
-else
-  echo "Warning: Remote path $REMOTE_XUI not found or not accessible"
+scp $SSH_OPTS "$SCRIPT_DIR/snapshot.sh" "$TARGET:$REMOTE_SCRIPT"
+RESULT=$(ssh $SSH_OPTS "$TARGET" "bash $REMOTE_SCRIPT" | tail -n 1)
+if [ "$RESULT" = "NO_XUI" ]; then
+  echo "No 3x-ui data on the instance; nothing to back up"
+  exit 0
+fi
+REMOTE_DIR=${RESULT% *}
+EXPECTED=${RESULT##* }
+if [ -z "$RESULT" ] || [ "$REMOTE_DIR" = "$RESULT" ]; then
+  echo "Error: snapshot failed on the instance; previous backup left as is"
+  exit 1
 fi
 
-echo "Backup completed"
+scp $SSH_OPTS -r "$TARGET:$REMOTE_DIR" "$INCOMING" || true
+ssh $SSH_OPTS "$TARGET" "rm -rf '$REMOTE_DIR' $REMOTE_SCRIPT" || true
+if ! echo "$EXPECTED  $INCOMING/db/x-ui.db" | sha256sum -c - >/dev/null 2>&1; then
+  rm -rf "$INCOMING"
+  echo "Error: downloaded backup does not match the server; previous backup left as is"
+  exit 1
+fi
+
+cp -r "$INCOMING" "$DATED"
+rm -rf "$BACKUP_PATH/current"
+mv "$INCOMING" "$BACKUP_PATH/current"
+echo "Backup verified: $DATED"

@@ -30,8 +30,18 @@ $scpPath = (Get-Command scp -ErrorAction SilentlyContinue).Source
 if (-not $scpPath) { $scpPath = "C:\Windows\System32\OpenSSH\scp.exe" }
 
 $remoteXui = "/home/$USER/x-ui"
+$sshCommon = @("-i", $PRIVATE_KEY_PATH, "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=NUL")
+$state = & $sshPath @sshCommon "$USER@${INSTANCE_IP}" "if [ -e $remoteXui/db/x-ui.db ]; then echo present; else echo absent; fi"
+if ($LASTEXITCODE -ne 0) { Write-Host "Error: cannot reach the instance"; exit 1 }
+if ($state -eq "present") {
+  Write-Host "The instance already has a 3x-ui database; skipping restore"
+  exit 0
+}
+
 Write-Host "Restoring 3x-ui backup from $currentPath to $USER@$INSTANCE_IP`:${remoteXui}"
 & $sshPath -i $PRIVATE_KEY_PATH -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL "$USER@${INSTANCE_IP}" "mkdir -p $remoteXui; sudo chown -R $USER`:$USER $remoteXui"
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $scpArgs = @("-i", $PRIVATE_KEY_PATH, "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=NUL", "-r", "$currentPath\*", "${USER}@${INSTANCE_IP}:${remoteXui}/")
 & $scpPath @scpArgs
+if ($LASTEXITCODE -ne 0) { Write-Host "Error: restore failed"; exit 1 }
 Write-Host "Restore completed"
